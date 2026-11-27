@@ -5,7 +5,7 @@ CREATE TABLE tb_indicadores_marketing (
     nm_indicador TEXT PRIMARY KEY,
     vlr_indicador REAL
 );
-
+ 
 -- Popula os 4 indicadores relevantes para Marketing e Produto
 INSERT INTO tb_indicadores_marketing (nm_indicador, vlr_indicador)
 
