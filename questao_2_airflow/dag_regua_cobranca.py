@@ -8,13 +8,13 @@ from airflow.operators.python import PythonOperator, BranchPythonOperator
 from airflow.operators.empty import EmptyOperator
 
 
-# Caminhos configuráveis dos diretórios
+# DIRETORIOS:
 INPUT_DIR = "/opt/airflow/data/landing/fornecedor"
 PROCESSED_DIR = "/opt/airflow/data/processed/cobranca"
 LOG_ARCHIVE_DIR = "/opt/airflow/data/logs/regua_cobranca_fim_de_semana"
 FILE_NAME = "pagamentos_d-1.csv"
 
-
+#LEITURA DO ARQUIVO E CRIA UMA VERSÃO 
 def processar_pagamentos(**context) -> str:
     """
     Lê e valida o arquivo de pagamentos D-1 recebido do fornecedor,
@@ -40,6 +40,9 @@ def processar_pagamentos(**context) -> str:
     return caminho_destino
 
 
+#VERIFICA SE É DIA UTIL: 
+#"Se o dia da execução for Segunda a Sexta, os dados processados devem ser enviados para o banco de dados de produção"
+
 def verificar_dia_util(**context) -> str:
     """
     Avalia o dia da semana da execução:
@@ -57,6 +60,7 @@ def verificar_dia_util(**context) -> str:
     return "arquivar_pasta_log"
 
 
+#CARGA:
 def carregar_banco_producao(**context) -> None:
     """
     Realiza a carga dos pagamentos processados no banco de produção
@@ -69,6 +73,9 @@ def carregar_banco_producao(**context) -> None:
     print(f"Carregando registros do arquivo: {caminho_tratado}")
     print("Atualização da Régua de Cobrança concluída com sucesso!")
 
+
+#ARQUIVA ARQUIVOS PROCESSADOS AOS FINS DE SEMANA
+#"Se for Sábado ou Domingo, os dados devem ser apenas arquivados em uma pasta de log, sem carga no banco"
 
 def arquivar_pasta_log(**context) -> None:
     """
@@ -96,6 +103,18 @@ default_args = {
     "retry_delay": timedelta(minutes=5),
 }
 
+
+#DESENHO OFICIAL DO FLUXOGRAMA/ETAPAS: cria o agendamento, transforma cada função em uma "caixinha" (Task) do Airflow e desenha as setas que ligam o início ao fim da esteira
+
+#aguardar_arquivo_pagamentos (FileSensor) — espera o arquivo chegar na pasta
+#processar_arquivo_pagamentos (PythonOperator) — valida o arquivo
+#decidir_fluxo_dia_semana (BranchPythonOperator) — escolhe o caminho conforme o dia da semana
+#carregar_banco_producao (PythonOperator) — caminho A (Segunda a Sexta)
+#arquivar_pasta_log (PythonOperator) — caminho B (Sábado e Domingo)
+#fim_execucao (EmptyOperator) — encerra o fluxo
+
+
+#EXECUTA 
 with DAG(
     dag_id="dag_regua_cobranca_diaria",
     description="Orquestra a ingestão de pagamentos D-1 e atualização da Régua de Cobrança",
