@@ -1,10 +1,13 @@
-import sqlite3
-import requests
 
-API_URL = "https://dummyjson.com/users?limit=0"  # limit=0 traz todos os usuários da base
-DB_NAME = "usuarios_marketing.db"
+#IMPORTAÇÃO:
+import sqlite3 #cria e manipula base de dados 
+import requests  #acessa links da internet (APIs)
+
+API_URL = "https://dummyjson.com/users?limit=0"  #onde puxamos os dados 
+DB_NAME = "usuarios_marketing.db" #nome da base de dados 
 
 
+#EXTRAÇÃO: vai ao sistema origem e busca os dados 
 def extract_users(url: str) -> list[dict]:
     """Consome a API de usuários e retorna a lista de registros."""
     response = requests.get(url, timeout=30)
@@ -13,6 +16,7 @@ def extract_users(url: str) -> list[dict]:
     return payload.get("users", [])
 
 
+#CRIA AS TABELAS: definindo colunas de cada uma, separou em CADASTRAIS, PROFISSIONAIS, e BANCARIOS 
 def create_tables(conn: sqlite3.Connection) -> None:
     """Cria a estrutura relacional normalizada no SQLite."""
     cursor = conn.cursor()
@@ -58,6 +62,7 @@ def create_tables(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+#GRAVA AS INFO EM CADA UMA DAS BASE DE DADOS:
 def load_data(conn: sqlite3.Connection, users: list[dict]) -> None:
     """Processa o JSON aninhado e popula as tabelas relacionais."""
     cursor = conn.cursor()
@@ -119,6 +124,7 @@ def load_data(conn: sqlite3.Connection, users: list[dict]) -> None:
     conn.commit()
 
 
+#RODAR EFETIVAMENTE - ORQUESTRAÇÃO: 
 def run_etl() -> None:
     print("Extraindo dados da API...")
     users = extract_users(API_URL)
