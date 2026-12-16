@@ -1,4 +1,7 @@
 
+#CÓDIGO GCP:
+# CRIAÇÃO DA PROCEDURE: 
+    
 CREATE OR REPLACE PROCEDURE `credito_pf.prc_load_validacao_application_record`(
     IN p_dataset_origem STRING,
     IN p_tabela_local STRING,
@@ -18,16 +21,16 @@ BEGIN
 
   SET v_sql = FORMAT("""
     CREATE OR REPLACE TABLE `%s.%s` AS
-
+--retira duplicados da base local
     WITH base_local_dedup AS (
       SELECT *
-      FROM `%s.%s`
+      FROM `%s.%s`  --p_tabela_local 
       QUALIFY ROW_NUMBER() OVER (PARTITION BY ID ORDER BY ID) = 1
     ),
-
+--retira duplicados da base do gcp
     base_gcp_dedup AS (
       SELECT *
-      FROM `%s.%s`
+      FROM `%s.%s` --p_tabela_destino
       QUALIFY ROW_NUMBER() OVER (PARTITION BY ID ORDER BY ID) = 1
     ),
 
@@ -42,8 +45,8 @@ BEGIN
         'ALL_COLUMNS' AS coluna_afetada,
         CAST(l.ID AS STRING) AS valor_base_local,
         'REGISTRO_NAO_ENCONTRADO' AS valor_base_gcp,
-        'Registro existente no on-premise não foi ingerido no GCP (perda de histórico de crédito).' AS descricao_negocio
-      FROM `%s.%s` l
+        'Registro existente no on-premise não foi ingerido no GCP (perda de histórico)' AS descricao_negocio
+      FROM `%s.%s` l  -- --p_tabela_local
       LEFT JOIN base_gcp_dedup g ON l.ID = g.ID
       WHERE g.ID IS NULL
     ),
@@ -58,11 +61,11 @@ BEGIN
         'ID_DUPLICADO_NO_GCP' AS tipo_divergencia,
         'ID' AS coluna_afetada,
         '1 ocorrencia' AS valor_base_local,
-        CONCAT(CAST(COUNT(*) AS STRING), ' ocorrencias') AS valor_base_gcp,
-        'Chave primária ID duplicada na carga do GCP, gerando risco de dupla contagem na esteira.' AS descricao_negocio
-      FROM `%s.%s` g
+        CONCAT(CAST(COUNT(*) AS STRING), ' ocorrencias') AS valor_base_gcp,   --mostrar quantas ocorrencias são 
+        'ID duplicado na carga do GCP' AS descricao_negocio
+      FROM `%s.%s` g   --p_tabela_destino
       GROUP BY g.ID
-      HAVING COUNT(*) > 1
+      HAVING COUNT(*) > 1  --se maior que 1, tem duplicados 
     ),
 
     -- 3. Divergência de Renda Total (Multiplicada por 100 no GCP)
@@ -76,10 +79,10 @@ BEGIN
         'AMT_INCOME_TOTAL' AS coluna_afetada,
         CAST(l.AMT_INCOME_TOTAL AS STRING) AS valor_base_local,
         CAST(g.AMT_INCOME_TOTAL AS STRING) AS valor_base_gcp,
-        'Renda total carregada com fator 100x maior no GCP (erro de escala decimal), impactando cálculo de limite.' AS descricao_negocio
+        'Renda gravada com fator 100x maior no GCP (erro de escala decimal)' AS descricao_negocio
       FROM base_local_dedup l
       INNER JOIN base_gcp_dedup g ON l.ID = g.ID
-      WHERE COALESCE(l.AMT_INCOME_TOTAL, -1) != COALESCE(g.AMT_INCOME_TOTAL, -1)
+      WHERE COALESCE(l.AMT_INCOME_TOTAL, -1) <> COALESCE(g.AMT_INCOME_TOTAL, -1)  --compara se a renda da base local esta diferente da renda do gcp MAS COM UM AJUSTE CONTRA CAMPOS VAZIOS, como nao da pra comparar um campo de numero com nulo, substituimos temporariamente por -1 
     ),
 
     -- 4. Divergência de Sinal em DAYS_BIRTH (Negativo no Local vs Positivo no GCP)
@@ -93,10 +96,10 @@ BEGIN
         'DAYS_BIRTH' AS coluna_afetada,
         CAST(l.DAYS_BIRTH AS STRING) AS valor_base_local,
         CAST(g.DAYS_BIRTH AS STRING) AS valor_base_gcp,
-        'Idade em dias gravada com sinal positivo no GCP (padrão local usa dias retroativos negativos).' AS descricao_negocio
+        'Idade em dias gravada com sinal positivo no GCP, base local usa negativos' AS descricao_negocio
       FROM base_local_dedup l
       INNER JOIN base_gcp_dedup g ON l.ID = g.ID
-      WHERE COALESCE(l.DAYS_BIRTH, 0) != COALESCE(g.DAYS_BIRTH, 0)
+      WHERE COALESCE(l.DAYS_BIRTH, 0) != COALESCE(g.DAYS_BIRTH, 0) --Se na base local era -12000 e no GCP veio NULL, o COALESCE transforma o NULL em 0
     ),
 
     -- 5. Nulos indevidos na flag de telefone comercial (FLAG_WORK_PHONE)
@@ -110,10 +113,10 @@ BEGIN
         'FLAG_WORK_PHONE' AS coluna_afetada,
         CAST(l.FLAG_WORK_PHONE AS STRING) AS valor_base_local,
         COALESCE(CAST(g.FLAG_WORK_PHONE AS STRING), 'NULL') AS valor_base_gcp,
-        'Flag binária (0/1) carregada como NULL no GCP, afetando regras de enriquecimento e cobrança.' AS descricao_negocio
+        'Flag binária (0/1) carregada como NULL no GCP' AS descricao_negocio
       FROM base_local_dedup l
       INNER JOIN base_gcp_dedup g ON l.ID = g.ID
-      WHERE COALESCE(CAST(l.FLAG_WORK_PHONE AS STRING), 'NULL') != COALESCE(CAST(g.FLAG_WORK_PHONE AS STRING), 'NULL')
+      WHERE COALESCE(CAST(l.FLAG_WORK_PHONE AS STRING), 'NULL') != COALESCE(CAST(g.FLAG_WORK_PHONE AS STRING), 'NULL')  --aqui nao posso usar o 0 igual no inconsistencias_idade, pq o campo de erro é uma flag .. entao substituimos por NULL
     ),
 
     -- 6. Padronização de Domínio em Gênero (M/F vs Male/Female)
@@ -127,13 +130,13 @@ BEGIN
         'CODE_GENDER' AS coluna_afetada,
         COALESCE(l.CODE_GENDER, 'NULL') AS valor_base_local,
         COALESCE(g.CODE_GENDER, 'NULL') AS valor_base_gcp,
-        'Domínio alterado de sigla (M/F) para texto completo (Male/Female).' AS descricao_negocio
+        'Alteração da sigla (M/F) para texto (Male/Female).' AS descricao_negocio
       FROM base_local_dedup l
       INNER JOIN base_gcp_dedup g ON l.ID = g.ID
       WHERE COALESCE(l.CODE_GENDER, 'NULL') != COALESCE(g.CODE_GENDER, 'NULL')
     ),
 
-    -- 7. Tratamento de Nulos em Ocupação (NULL vs 'Without Occupation')
+    -- 7. Tratamento de Nulos em Ocupação (NULL no local vs 'Without Occupation' no GCP)
     inconsistencias_ocupacao AS (
       SELECT
         CURRENT_TIMESTAMP() AS dt_execucao_validacao,
@@ -144,7 +147,7 @@ BEGIN
         'OCCUPATION_TYPE' AS coluna_afetada,
         COALESCE(l.OCCUPATION_TYPE, 'NULL') AS valor_base_local,
         COALESCE(g.OCCUPATION_TYPE, 'NULL') AS valor_base_gcp,
-        'Valores nulos na origem foram preenchidos com a string Without Occupation no GCP.' AS descricao_negocio
+        'Valores nulos na base local foram preenchidos com "Without Occupation no GCP"' AS descricao_negocio
       FROM base_local_dedup l
       INNER JOIN base_gcp_dedup g ON l.ID = g.ID
       WHERE COALESCE(l.OCCUPATION_TYPE, 'NULL') != COALESCE(g.OCCUPATION_TYPE, 'NULL')
@@ -173,3 +176,31 @@ BEGIN
 
   EXECUTE IMMEDIATE v_sql;
 END;
+
+
+
+#EXECUÇÃO DA PROCEDURE:
+    
+CALL `credito_pf.prc_load_validacao_application_record`(
+  'credito_pf',                      --diretorio origem 
+  'application_record_local',        --base local - que fiz upload 
+  'application_record_gcp',          --base gcp - que fiz upload
+  'tb_inconsistencias_migracao_gcp'  --tabela criada com incosistencias 
+);
+
+SELECT
+  nivel_criticidade_credito,
+  tipo_divergencia,
+  coluna_afetada,
+  COUNT(*) AS qtd_registros_afetados
+FROM `credito_pf.tb_inconsistencias_migracao_gcp`
+GROUP BY 1, 2, 3
+ORDER BY qtd_registros_afetados DESC;
+
+
+
+
+
+
+
+
