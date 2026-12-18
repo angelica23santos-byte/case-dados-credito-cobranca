@@ -1,6 +1,6 @@
 # Desafio Técnico: Especialista de Dados I - Crédito e Cobrança PF
 
-Este repositório contém a resolução completa do desafio técnico para a posição de **Especialista de Dados I (Crédito e Cobrança PF)**, abrangendo ingestão e modelagem relacional com Python/SQLite, orquestração de pipelines com Apache Airflow e auditoria/qualidade de dados na migração on-premise para BigQuery (GCP).
+Este repositório contém a resolução do desafio técnico para a posição de **Especialista de Dados I (Crédito e Cobrança PF)**, abrangendo ingestão e modelagem relacional com Python/SQLite, orquestração de pipelines com Apache Airflow e auditoria/qualidade de dados na migração on-premise para BigQuery (GCP).
 
 ---
 
